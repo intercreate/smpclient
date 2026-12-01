@@ -141,12 +141,12 @@ async def main() -> None:
         #       It would be best to test with 1 to avoid the swap.  And test
         #       with CONFIG_SINGLE_APPLICATION_SLOT=y.
         #       Refer to dutfirmware/mcuboot_usb.conf
-        slot: Final = 2 if testing_mcuboot else 0
+        image: Final = 2 if testing_mcuboot else 0
 
-        print(f"Uploading {b_smp_dut_path} to slot {slot}")
+        print(f"Uploading {b_smp_dut_path} as image {image}")
         print()
 
-        async for offset in client.upload(b_smp_dut_bin, slot=slot, first_timeout_s=2.500):
+        async for offset in client.upload(b_smp_dut_bin, image=image, first_timeout_s=2.500):
             print(
                 f"\rUploaded {offset:,} / {len(b_smp_dut_bin):,} Bytes | "
                 f"{offset / (time.time() - start_s) / 1000:.2f} KB/s           ",

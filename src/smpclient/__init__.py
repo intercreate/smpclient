@@ -38,8 +38,10 @@ or in your local clone at `examples/`.
 import asyncio
 import logging
 import traceback
+import warnings
 from collections.abc import AsyncIterator
 from hashlib import sha256
+from mmap import mmap
 from types import TracebackType
 from typing import Final, TypeVar
 
@@ -47,7 +49,7 @@ from pydantic import ValidationError
 from pydantic_core import ErrorDetails
 from smp import header as smpheader
 from smp import message as smpmsg
-from typing_extensions import assert_never
+from typing_extensions import assert_never, deprecated, overload
 
 from smpclient.exceptions import SMPBadSequence, SMPUploadError, SMPValidationException
 from smpclient.generics import SMPRequest, TEr1, TEr2, TRep, error, success
@@ -65,6 +67,10 @@ logger = logging.getLogger(__name__)
 
 TUploadRequest = TypeVar("TUploadRequest", ImageUploadWrite, FileUpload)
 """A single-shot upload request whose `data` field is filled to maximize throughput."""
+
+_UPLOAD_SLOT_DEPRECATION: Final = (
+    "`slot` and `image=<bytes>` are deprecated: call `upload(firmware, image=...)`"
+)
 
 
 def _hexdump(frame: bytes) -> str:
@@ -258,20 +264,63 @@ class SMPClient:
         logger.error(summary + details)
         raise SMPValidationException(summary, details) from None
 
-    async def upload(
+    @overload
+    def upload(
         self,
+        firmware: bytes,
+        /,
+        *,
+        image: int = ...,
+        upgrade: bool = ...,
+        first_timeout_s: float = ...,
+        subsequent_timeout_s: float | None = ...,
+        use_sha: bool = ...,
+    ) -> AsyncIterator[int]: ...
+
+    @overload
+    @deprecated("`slot` and `image=<bytes>` are deprecated: call `upload(firmware, image=...)`")
+    def upload(
+        self,
+        firmware: bytes,
+        /,
+        slot: int = ...,
+        upgrade: bool = ...,
+        first_timeout_s: float = ...,
+        subsequent_timeout_s: float | None = ...,
+        use_sha: bool = ...,
+    ) -> AsyncIterator[int]: ...
+
+    @overload
+    @deprecated("`slot` and `image=<bytes>` are deprecated: call `upload(firmware, image=...)`")
+    def upload(
+        self,
+        /,
+        *,
         image: bytes,
-        slot: int = 0,
+        slot: int = ...,
+        upgrade: bool = ...,
+        first_timeout_s: float = ...,
+        subsequent_timeout_s: float | None = ...,
+        use_sha: bool = ...,
+    ) -> AsyncIterator[int]: ...
+
+    def upload(
+        self,
+        firmware: bytes | bytearray | mmap | None = None,
+        /,
+        slot: int | None = None,
         upgrade: bool = False,
         first_timeout_s: float = 40.0,
         subsequent_timeout_s: float | None = None,
         use_sha: bool = True,
+        *,
+        image: int | bytes | bytearray | mmap | None = None,
     ) -> AsyncIterator[int]:
-        """Iteratively upload an `image` to `slot`, yielding the offset.
+        """Iteratively upload `firmware` as SMP image number `image`, yielding the offset.
 
         Args:
-            image: the `bytes` to upload
-            slot: the slot to upload to (0 for default)
+            firmware: the `bytes` to upload
+            slot: Deprecated; pass `image`.
             upgrade: `True` to mark the image as confirmed.  This is unsafe and
                 can cause a boot-loop that could brick the device.  This setting
                 should be left at the default `False` and the image should be
@@ -288,13 +337,30 @@ class SMPClient:
                 Zephyr's SMP server will fail with `MGMT_ERR.EINVAL` if the
                 MTU is too small to include both the SHA256 and the first 32-bytes
                 of the image.  Increase the MTU or set `use_sha=False` in this case.
+            image: the SMP image number, interpreted by the SMP server (0 for default).
+                Deprecated: the `bytes` to upload; pass them as `firmware`.
 
-        Yields:
-            the offset of the image upload
-
-        Raises:
-            SMPUploadError: if the upload routine fails
+        Returns:
+            An iterator of the image upload offsets, which raises `SMPUploadError`
+            if the upload routine fails.
         """
+        return self._upload_image(
+            *self._resolve_upload_arguments(firmware, image, slot),
+            upgrade,
+            first_timeout_s,
+            subsequent_timeout_s,
+            use_sha,
+        )
+
+    async def _upload_image(
+        self,
+        payload: bytes,
+        image_number: int,
+        upgrade: bool,
+        first_timeout_s: float,
+        subsequent_timeout_s: float | None,
+        use_sha: bool,
+    ) -> AsyncIterator[int]:
         subsequent_timeout_s = (
             subsequent_timeout_s if subsequent_timeout_s is not None else self._timeout_s
         )
@@ -304,12 +370,12 @@ class SMPClient:
                 ImageUploadWrite(
                     off=0,
                     data=b"",
-                    image=slot,
-                    len=len(image),
-                    sha=sha256(image).digest() if use_sha else None,
+                    image=image_number,
+                    len=len(payload),
+                    sha=sha256(payload).digest() if use_sha else None,
                     upgrade=upgrade,
                 ),
-                image,
+                payload,
             ),
             timeout_s=first_timeout_s,
         )
@@ -324,17 +390,17 @@ class SMPClient:
             assert_never(response)  # pragma: no cover
 
         # send chunks until the SMP server reports that the offset is at the end of the image
-        while response.off != len(image):
+        while response.off != len(payload):
             response = await self.request(
                 self._maximize_upload_packet(
                     ImageUploadWrite(
                         off=response.off,
                         data=b"",
-                        len=len(image) if response.off == 0 else None,
-                        image=slot if response.off == 0 else None,
+                        len=len(payload) if response.off == 0 else None,
+                        image=image_number if response.off == 0 else None,
                         upgrade=upgrade if response.off == 0 else None,
                     ),
-                    image,
+                    payload,
                 ),
                 timeout_s=subsequent_timeout_s,
             )
@@ -517,6 +583,39 @@ class SMPClient:
         cbor_size: Final = request.header.length + data_size + self._cbor_integer_size(data_size)
 
         return cbor_size, data_size
+
+    @staticmethod
+    def _resolve_upload_arguments(
+        firmware: bytes | bytearray | mmap | None,
+        image: int | bytes | bytearray | mmap | None,
+        slot: int | None,
+    ) -> tuple[bytes, int]:
+        match firmware, image, slot:
+            case bytes() | bytearray() | mmap(), None, None:
+                return bytes(firmware), 0
+            case bytes() | bytearray() | mmap(), int(), None:
+                return bytes(firmware), image
+            case bytes() | bytearray() | mmap(), None, int():
+                warnings.warn(_UPLOAD_SLOT_DEPRECATION, DeprecationWarning, stacklevel=3)
+                return bytes(firmware), slot
+            case None, bytes() | bytearray() | mmap(), None:
+                warnings.warn(_UPLOAD_SLOT_DEPRECATION, DeprecationWarning, stacklevel=3)
+                return bytes(image), 0
+            case None, bytes() | bytearray() | mmap(), int():
+                warnings.warn(_UPLOAD_SLOT_DEPRECATION, DeprecationWarning, stacklevel=3)
+                return bytes(image), slot
+            case bytes() | bytearray() | mmap(), int(), int():
+                raise TypeError("upload() got both `image` and the deprecated `slot`")
+            case bytes() | bytearray() | mmap(), bytes() | bytearray() | mmap(), _:
+                raise TypeError("upload() got the firmware both positionally and as `image`")
+            case None, None | int(), _:
+                raise TypeError("upload() requires the firmware as `bytes`")
+            case _:
+                raise TypeError(
+                    "upload() got unsupported argument types: "
+                    f"firmware: {type(firmware).__name__}, "
+                    f"image: {type(image).__name__}, slot: {type(slot).__name__}"
+                )
 
     def _maximize_upload_packet(self, request: TUploadRequest, data: bytes) -> TUploadRequest:
         """Given an upload request with empty `data`, return the largest packet possible.
