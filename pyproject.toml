@@ -91,6 +91,7 @@ quote-style = "preserve"
 
 [tool.mypy]
 disallow_untyped_defs = true
+enable_error_code = ["deprecated"]
 exclude = ['dutfirmware']
 
 [tool.pydoclint]

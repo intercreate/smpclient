@@ -341,11 +341,11 @@ _UPLOAD_CALLS: Final[tuple[tuple[UploadCall, int], ...]] = (
 )
 
 _DEPRECATED_UPLOAD_CALLS: Final[tuple[tuple[UploadCall, int], ...]] = (
-    (lambda s, firmware: s.upload(firmware, 2), 2),
-    (lambda s, firmware: s.upload(firmware, slot=2), 2),
-    (lambda s, firmware: s.upload(firmware, 1, True, 40.0, None, False), 1),
-    (lambda s, firmware: s.upload(image=firmware), 0),
-    (lambda s, firmware: s.upload(image=firmware, slot=2), 2),
+    (lambda s, firmware: s.upload(firmware, 2), 2),  # type: ignore[deprecated]
+    (lambda s, firmware: s.upload(firmware, slot=2), 2),  # type: ignore[deprecated]
+    (lambda s, firmware: s.upload(firmware, 1, True, 40.0, None, False), 1),  # type: ignore[deprecated]
+    (lambda s, firmware: s.upload(image=firmware), 0),  # type: ignore[deprecated]
+    (lambda s, firmware: s.upload(image=firmware, slot=2), 2),  # type: ignore[deprecated]
     (
         lambda s, firmware: s.upload(image=bytearray(firmware)),  # type: ignore[call-overload]
         0,
