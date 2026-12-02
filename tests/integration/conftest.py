@@ -92,9 +92,9 @@ def _build_transport(fixture: ServerFixture, endpoint: Endpoint) -> tuple[SMPTra
         case SocketSerialEndpoint(url):
             match fixture.transport:
                 case "serial" | "shell":
-                    return QemuSocketSerialTransport(url), url
+                    return QemuSocketSerialTransport(url, target=fixture.target), url
                 case "serial_raw":
-                    return QemuSocketSerialRawTransport(url), url
+                    return QemuSocketSerialRawTransport(url, target=fixture.target), url
                 case "udp":
                     pytest.fail("UDP fixtures do not present as a socket serial endpoint")
                 case _ as unreachable:
