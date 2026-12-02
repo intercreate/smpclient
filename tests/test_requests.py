@@ -358,3 +358,27 @@ def test_requests(
     assert b._Response is Response
     assert b._ErrorV1 is ErrorV1
     assert b._ErrorV2 is ErrorV2
+
+
+def test_explicit_protocol_subclass_can_bind_response_types() -> None:
+    class CustomEcho(
+        SMPRequest[smpos.EchoWriteResponse, smpos.OSManagementErrorV1, smpos.OSManagementErrorV2]
+    ):
+        def __init__(self) -> None:
+            self.echo = EchoWrite(d="test")
+            self._Response: type[smpos.EchoWriteResponse] = smpos.EchoWriteResponse
+            self._ErrorV1: type[smpos.OSManagementErrorV1] = smpos.OSManagementErrorV1
+            self._ErrorV2: type[smpos.OSManagementErrorV2] = smpos.OSManagementErrorV2
+
+        @property
+        def BYTES(self) -> bytes:
+            return self.echo.BYTES
+
+        @property
+        def header(self) -> smphdr.Header:
+            return self.echo.header
+
+    request = CustomEcho()
+    assert request._Response is smpos.EchoWriteResponse
+    assert request._ErrorV1 is smpos.OSManagementErrorV1
+    assert request._ErrorV2 is smpos.OSManagementErrorV2
