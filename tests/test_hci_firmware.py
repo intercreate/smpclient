@@ -20,7 +20,7 @@ from smpclient.transport.firmware import hci as fw_helper  # noqa: E402
 
 HCI_MODULE_PATH: Final = "smpclient.transport.firmware.hci"
 
-EXPECTED_VARIANTS: Final = (
+BASE_VARIANTS: Final = (
     "nrf52840dk_default",
     "nrf52840dk_acl_502",
     "nrf52840dk_legacy",
@@ -34,11 +34,11 @@ def test_reexports_match_umbrella() -> None:
     assert fw_helper.Firmware is zephyr_4_4_0_hci.Firmware
 
 
-def test_namedtuple_fields() -> None:
-    assert fw_helper.Firmware._fields == EXPECTED_VARIANTS
+def test_base_variants_keep_their_positions() -> None:
+    assert fw_helper.Firmware._fields[: len(BASE_VARIANTS)] == BASE_VARIANTS
 
 
-@pytest.mark.parametrize("variant", EXPECTED_VARIANTS)
+@pytest.mark.parametrize("variant", fw_helper.Firmware._fields)
 def test_hex_path_resolves_to_real_file(variant: str) -> None:
     module = getattr(fw_helper.firmware, variant)
     assert module.BOARD in variant
@@ -47,7 +47,7 @@ def test_hex_path_resolves_to_real_file(variant: str) -> None:
     assert module.HEX_PATH.suffix == ".hex"
 
 
-@pytest.mark.parametrize("variant", EXPECTED_VARIANTS)
+@pytest.mark.parametrize("variant", fw_helper.Firmware._fields)
 def test_sha256_matches_declared(variant: str) -> None:
     module = getattr(fw_helper.firmware, variant)
     actual = sha256(module.HEX_PATH.read_bytes()).hexdigest()
@@ -57,8 +57,7 @@ def test_sha256_matches_declared(variant: str) -> None:
 
 def test_iteration_walks_every_variant() -> None:
     walked = tuple(fw.BOARD + "_" + fw.OPTIONS for fw in fw_helper.firmware)
-    assert len(walked) == len(EXPECTED_VARIANTS)
-    assert set(walked) == set(EXPECTED_VARIANTS)
+    assert walked == fw_helper.Firmware._fields
 
 
 def test_missing_umbrella_raises_friendly_error(monkeypatch: pytest.MonkeyPatch) -> None:

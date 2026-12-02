@@ -5223,63 +5223,73 @@ wheels = [
 
 [[package]]
 name = "zephyr-4-4-0-hci"
-version = "0.1.3"
+version = "0.1.5"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
+    { name = "zephyr-4-4-0-hci-uart-nrf52dk-default" },
     { name = "zephyr-4-4-0-hci-usb-nrf52840dk-acl-502" },
     { name = "zephyr-4-4-0-hci-usb-nrf52840dk-default" },
     { name = "zephyr-4-4-0-hci-usb-nrf52840dk-legacy" },
     { name = "zephyr-4-4-0-hci-usb-nrf5340dk-acl-502" },
     { name = "zephyr-4-4-0-hci-usb-nrf5340dk-default" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/c9/3a/027079c10bbe6aec8aa5bcb172479600e0e2179b92a21c9c4f71b45bea87/zephyr_4_4_0_hci-0.1.3.tar.gz", hash = "sha256:c8c3ec954774b045e61c746456bd6e376c3e6a83f6e8e6379b17d6df289276e1", size = 2659, upload-time = "2026-05-26T23:53:12.174Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/b8/be/b289605ff57ef9be2152b994a1677489df2de0c8ec07d575e5c0b55ff29e/zephyr_4_4_0_hci-0.1.5.tar.gz", hash = "sha256:376436abe8ec073dbf7868e4e569dfd7945e1750b363d68261d1538c5b7d98de", size = 2693, upload-time = "2026-07-21T20:31:46.664Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/8b/07/5d808921fcbf40e41234368a6c28b2271e208b0cfb293565d23271160a3f/zephyr_4_4_0_hci-0.1.3-py3-none-any.whl", hash = "sha256:91dbf35d94f22f72f65c36445c1672e54e598f0f01507c5b4415d955a9ff5070", size = 3589, upload-time = "2026-05-26T23:53:02.289Z" },
+    { url = "https://files.pythonhosted.org/packages/cf/80/79e0795ee2b6c631f6b5fc073883e41f69cf880a1206960ff3c0510fdf57/zephyr_4_4_0_hci-0.1.5-py3-none-any.whl", hash = "sha256:9023b9f4f003aed62758141ae944d3418880a3f1cdb88a3396d27fa449ed3bba", size = 3616, upload-time = "2026-07-21T20:31:35.929Z" },
+]
+
+[[package]]
+name = "zephyr-4-4-0-hci-uart-nrf52dk-default"
+version = "0.1.5"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/24/e0/b27807582c33984388341970859e2da30e3711d9e2267a9460eb0fcef83c/zephyr_4_4_0_hci_uart_nrf52dk_default-0.1.5.tar.gz", hash = "sha256:48dc8dcd66c923e88894c375970cc07f94172f703a8991bca6707365db47ff11", size = 117481, upload-time = "2026-07-21T20:31:47.84Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/70/a3/b0de7db52245d875896c807c4e2d87d2bbe5dec83852ef5341de1dd1ca1c/zephyr_4_4_0_hci_uart_nrf52dk_default-0.1.5-py3-none-any.whl", hash = "sha256:1ef4362d066528c53ee336ec30e6cdf2d37c3661942d976fd60e4b52f89e6115", size = 118303, upload-time = "2026-07-21T20:31:37.271Z" },
 ]
 
 [[package]]
 name = "zephyr-4-4-0-hci-usb-nrf52840dk-acl-502"
-version = "0.1.3"
+version = "0.1.5"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/e4/51/aa9dae6e206a715860a24445f5efe239174861ef8ebd83bb30810776cbe8/zephyr_4_4_0_hci_usb_nrf52840dk_acl_502-0.1.3.tar.gz", hash = "sha256:23903a254c62737b9f7853cb5497ecc3def37cec13c77adf43b39b99179fb1fe", size = 140172, upload-time = "2026-05-26T23:53:13.16Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/06/bb/8a968577e4cbfacf93b3bb2d112a7981dbc59c29fac526cdf74e1e1db14d/zephyr_4_4_0_hci_usb_nrf52840dk_acl_502-0.1.5.tar.gz", hash = "sha256:d02cba22efe60496beb3d0f5b322c8552b1117e6d099ae57b37c61f40c96faf9", size = 140171, upload-time = "2026-07-21T20:31:48.931Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/d8/74/238e84591b245d95b7081bcdc5fbe4959a597d19e85aa573dbe5835f76db/zephyr_4_4_0_hci_usb_nrf52840dk_acl_502-0.1.3-py3-none-any.whl", hash = "sha256:99885e41c0df8d070d5bc6a89eb4b7fb08b0fccc4af74bfbb9608c10e45b1bc9", size = 141182, upload-time = "2026-05-26T23:53:03.822Z" },
+    { url = "https://files.pythonhosted.org/packages/a1/17/c1a6650cce73a1b9ad97926781fa7c70bd01e13e734e5264da9d292da956/zephyr_4_4_0_hci_usb_nrf52840dk_acl_502-0.1.5-py3-none-any.whl", hash = "sha256:1e8af605057a071b5b3d9d4ca8e2c71cc31648f3a745eb709279c72da36497ea", size = 141181, upload-time = "2026-07-21T20:31:38.858Z" },
 ]
 
 [[package]]
 name = "zephyr-4-4-0-hci-usb-nrf52840dk-default"
-version = "0.1.3"
+version = "0.1.5"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/d5/1e/8d4cc6b5ca50a24f01a0b14d1b69c6f5a78959845071a5022d781ce5e63a/zephyr_4_4_0_hci_usb_nrf52840dk_default-0.1.3.tar.gz", hash = "sha256:6c57f76bdbdb2533fa8539883018c1728389e56c4a13be99e26fc8efa5145b7b", size = 137407, upload-time = "2026-05-26T23:53:14.442Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/fc/a3/a6ca6ecda18fe50a228287f0cdf4389bb196203889825b35423d97ea7044/zephyr_4_4_0_hci_usb_nrf52840dk_default-0.1.5.tar.gz", hash = "sha256:3e9283c748c85ab0fa822ea4519e157eade3443725e68716e4e681d7ea082c65", size = 137408, upload-time = "2026-07-21T20:31:50.252Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/13/5d/9bb1f26d2551893d4e9a922ec946438a13aca273f18854df3e59c4fd3d8b/zephyr_4_4_0_hci_usb_nrf52840dk_default-0.1.3-py3-none-any.whl", hash = "sha256:1323e9cb03d565981fb5e66b8ef10059de317c929dfb024cbb7e69820d1b2414", size = 138460, upload-time = "2026-05-26T23:53:05.544Z" },
+    { url = "https://files.pythonhosted.org/packages/3a/d1/3e0231c8c37ca24ab081abb2757aa5ed482d46de35dc3da97f9915acdddc/zephyr_4_4_0_hci_usb_nrf52840dk_default-0.1.5-py3-none-any.whl", hash = "sha256:5e57c0da46295c601ceb13476ca5993bd95d8ac8e26d75530a49a45768c5d48c", size = 138459, upload-time = "2026-07-21T20:31:40.476Z" },
 ]
 
 [[package]]
 name = "zephyr-4-4-0-hci-usb-nrf52840dk-legacy"
-version = "0.1.3"
+version = "0.1.5"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/53/a1/75a197c74dfaedd2a5939e7f85091822fc3aad51b57683bbf996242beb5e/zephyr_4_4_0_hci_usb_nrf52840dk_legacy-0.1.3.tar.gz", hash = "sha256:e6712488f0c611b3240e8055bdd87b40030014df84b2fe2bd41332be954c1061", size = 130533, upload-time = "2026-05-26T23:53:15.906Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/ca/e1/b77b50f9d07fd948944beaaa8317ee66d28c429ce7847f2f5a23f0fb9c08/zephyr_4_4_0_hci_usb_nrf52840dk_legacy-0.1.5.tar.gz", hash = "sha256:76cb4e0b6ca22f16b8af8cb02d23d5a7dfe3c340f38e7ffd75c87a81a709fad3", size = 130533, upload-time = "2026-07-21T20:31:51.463Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/97/3f/1009ba7e4b0be67fe2cbf33a93d58e37d885936144963a2c340522629926/zephyr_4_4_0_hci_usb_nrf52840dk_legacy-0.1.3-py3-none-any.whl", hash = "sha256:8ab8ca2d1790c6e1b662e9f5511792566e87d296348c11c778cf8be0215b451a", size = 131361, upload-time = "2026-05-26T23:53:07.3Z" },
+    { url = "https://files.pythonhosted.org/packages/a8/f4/895c4343ad268efd3551d6c8079518d3e0dcc2354154483e0abfeb1fdb65/zephyr_4_4_0_hci_usb_nrf52840dk_legacy-0.1.5-py3-none-any.whl", hash = "sha256:86635a0e6998d7ca480e588a2480f2dad6378ac4df520c7880e45025295721ea", size = 131359, upload-time = "2026-07-21T20:31:41.929Z" },
 ]
 
 [[package]]
 name = "zephyr-4-4-0-hci-usb-nrf5340dk-acl-502"
-version = "0.1.3"
+version = "0.1.5"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/9f/2f/1547ee0883882cf330ea8fb5d8bee83536651f51f6cab8513a72c163185b/zephyr_4_4_0_hci_usb_nrf5340dk_acl_502-0.1.3.tar.gz", hash = "sha256:25216906b84b5b5c43eec82534cdb1088ae8d1ea7384efa71fb9c24732d45fcc", size = 194008, upload-time = "2026-05-26T23:53:17.032Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/3c/f6/1aed0b4329a55c52b084b305892231792ac50dd09bece4315c78809dd355/zephyr_4_4_0_hci_usb_nrf5340dk_acl_502-0.1.5.tar.gz", hash = "sha256:47c47cc64f5bb27050800d3ed4af0fbb8e3f189cb8c4b15e9e313658e1197ea1", size = 194007, upload-time = "2026-07-21T20:31:52.626Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/39/be/691150f246fdb35de271463c1e123b592047bce304b1feaba510caf40d48/zephyr_4_4_0_hci_usb_nrf5340dk_acl_502-0.1.3-py3-none-any.whl", hash = "sha256:46bddca555b5e4a10242f55fc885327eddd87ad1aba1684c977fa2ebeda2fd0d", size = 195260, upload-time = "2026-05-26T23:53:09.055Z" },
+    { url = "https://files.pythonhosted.org/packages/0e/39/8412580620edb31a3d33fdfa02bd71aaf89ad92ba2e179a258d24ababf94/zephyr_4_4_0_hci_usb_nrf5340dk_acl_502-0.1.5-py3-none-any.whl", hash = "sha256:c772d30533c7ffb74eb2bbfffb81d7a87bec50fa482c2d69237e161e9bb04e78", size = 195261, upload-time = "2026-07-21T20:31:43.36Z" },
 ]
 
 [[package]]
 name = "zephyr-4-4-0-hci-usb-nrf5340dk-default"
-version = "0.1.3"
+version = "0.1.5"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/67/96/944aed64084da2d977c7563b7723ff08e84dfc53330dc2a4333bb5c244e6/zephyr_4_4_0_hci_usb_nrf5340dk_default-0.1.3.tar.gz", hash = "sha256:3c32bca544fba8bc37ae9ba4a9e9532d212624221e94645886891286a96cb6d4", size = 191086, upload-time = "2026-05-26T23:53:18.232Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/53/2a/d9e34ae25e8184abf16f9d69aaf01edd543c6f93eab0245cec5fd57d611b/zephyr_4_4_0_hci_usb_nrf5340dk_default-0.1.5.tar.gz", hash = "sha256:73d968f3928bb523b85decafab63ac073e8120f9f0d58cdacb226cfa99360bf3", size = 191086, upload-time = "2026-07-21T20:31:53.747Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/ec/47/a118b9043ddc79418b545342f24c985a94d5ca7aa916b7d07db7a1a599cf/zephyr_4_4_0_hci_usb_nrf5340dk_default-0.1.3-py3-none-any.whl", hash = "sha256:66bbeb993687dcbbfca5f47f42f86baf2d0b04770869a5a71f22c3f8670d33c2", size = 192397, upload-time = "2026-05-26T23:53:10.714Z" },
+    { url = "https://files.pythonhosted.org/packages/27/e5/0c268f50fd8490b8fb20237aec3b58845614c62dfbd51e59ccc72bb914ca/zephyr_4_4_0_hci_usb_nrf5340dk_default-0.1.5-py3-none-any.whl", hash = "sha256:a4dbcaf100d54d565ff2eef8fbb1477beed34e369b7284235c82b9dbd4ab17ee", size = 192396, upload-time = "2026-07-21T20:31:44.998Z" },
 ]
 
 [[package]]
