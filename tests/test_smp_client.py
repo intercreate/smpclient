@@ -1,7 +1,13 @@
 """Tests for `SMPClient`."""
 
+import inspect
+import re
+import warnings
+from collections.abc import AsyncIterator, Callable
 from hashlib import sha256
+from mmap import mmap
 from pathlib import Path
+from typing import Final, TypeAlias
 from unittest.mock import AsyncMock, PropertyMock, call, patch
 
 import pytest
@@ -30,7 +36,8 @@ from smp.os_management import (
     ResetWriteResponse,
 )
 
-from smpclient import SMPClient
+import smpclient
+from smpclient import _UPLOAD_SLOT_DEPRECATION, SMPClient
 from smpclient.exceptions import SMPBadSequence, SMPUploadError, SMPValidationException
 from smpclient.generics import error, error_v1, error_v2, success
 from smpclient.requests.file_management import FileDownload, FileUpload
@@ -294,6 +301,161 @@ async def test_upload() -> None:
     with pytest.raises(SMPUploadError) as e:
         _ = await anext(u)
     assert e.value.args[0].err.rc == IMG_MGMT_ERR.FLASH_WRITE_FAILED
+
+
+UploadCall: TypeAlias = Callable[[SMPClient, bytes], AsyncIterator[int]]
+
+
+def _single_chunk_upload_client() -> SMPClient:
+    m = SMPMockTransport()
+    m._mtu = 498
+    m._max_unencoded_size = 498
+    s = SMPClient(m, "address")
+    s.request = AsyncMock(  # type: ignore
+        return_value=ImageUploadWrite._Response.get_default()(off=64)  # type: ignore
+    )
+    return s
+
+
+_FIRMWARE: Final = bytes(range(64))
+
+
+def _mmap_of(firmware: bytes) -> mmap:
+    mapping: Final = mmap(-1, len(firmware))
+    mapping[:] = firmware
+    return mapping
+
+
+_UPLOAD_CALLS: Final[tuple[tuple[UploadCall, int], ...]] = (
+    (lambda s, firmware: s.upload(firmware), 0),
+    (lambda s, firmware: s.upload(firmware, image=2), 2),
+    (lambda s, firmware: s.upload(firmware, image=1, upgrade=True, use_sha=False), 1),
+    (
+        lambda s, firmware: s.upload(bytearray(firmware), image=2),  # type: ignore[call-overload]
+        2,
+    ),
+    (
+        lambda s, firmware: s.upload(_mmap_of(firmware), image=2),  # type: ignore[call-overload]
+        2,
+    ),
+)
+
+_DEPRECATED_UPLOAD_CALLS: Final[tuple[tuple[UploadCall, int], ...]] = (
+    (lambda s, firmware: s.upload(firmware, 2), 2),  # type: ignore[deprecated]
+    (lambda s, firmware: s.upload(firmware, slot=2), 2),  # type: ignore[deprecated]
+    (lambda s, firmware: s.upload(firmware, 1, True, 40.0, None, False), 1),  # type: ignore[deprecated]
+    (lambda s, firmware: s.upload(image=firmware), 0),  # type: ignore[deprecated]
+    (lambda s, firmware: s.upload(image=firmware, slot=2), 2),  # type: ignore[deprecated]
+    (
+        lambda s, firmware: s.upload(image=bytearray(firmware)),  # type: ignore[call-overload]
+        0,
+    ),
+    (
+        lambda s, firmware: s.upload(_mmap_of(firmware), 2),  # type: ignore[call-overload]
+        2,
+    ),
+    (
+        lambda s, firmware: s.upload(image=_mmap_of(firmware)),  # type: ignore[call-overload]
+        0,
+    ),
+)
+
+_INVALID_UPLOAD_CALLS: Final[tuple[tuple[UploadCall, str], ...]] = (
+    (
+        lambda s, firmware: s.upload(firmware, image=2, slot=2),  # type: ignore[call-overload]
+        "both `image` and the deprecated `slot`",
+    ),
+    (
+        lambda s, firmware: s.upload(firmware, image=firmware),  # type: ignore[call-overload]
+        "both positionally and as `image`",
+    ),
+    (
+        lambda s, firmware: s.upload(),  # type: ignore[call-overload]
+        "requires the firmware",
+    ),
+    (
+        lambda s, firmware: s.upload(slot=2),  # type: ignore[call-overload]
+        "requires the firmware",
+    ),
+    (
+        lambda s, firmware: s.upload(firmware, image="2"),  # type: ignore[call-overload]
+        "unsupported argument types: firmware: bytes, image: str, slot: NoneType",
+    ),
+    (
+        lambda s, firmware: s.upload(firmware, slot=2.0),  # type: ignore[call-overload]
+        "unsupported argument types: firmware: bytes, image: NoneType, slot: float",
+    ),
+    (
+        lambda s, firmware: s.upload(memoryview(firmware)),  # type: ignore[call-overload]
+        "unsupported argument types: firmware: memoryview, image: NoneType, slot: NoneType",
+    ),
+)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("upload, image", _UPLOAD_CALLS)
+async def test_upload_image_does_not_warn(upload: UploadCall, image: int) -> None:
+    s = _single_chunk_upload_client()
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        assert [offset async for offset in upload(s, _FIRMWARE)] == [64]
+
+    assert s.request.await_args.args[0].image == image  # type: ignore
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("upload, image", _DEPRECATED_UPLOAD_CALLS)
+async def test_upload_slot_is_deprecated(upload: UploadCall, image: int) -> None:
+    s = _single_chunk_upload_client()
+
+    with pytest.warns(DeprecationWarning, match=re.escape(_UPLOAD_SLOT_DEPRECATION)) as record:
+        uploads = upload(s, _FIRMWARE)
+
+    assert [(warning.filename, warning.lineno) for warning in record] == [
+        (upload.__code__.co_filename, upload.__code__.co_firstlineno)
+    ]
+    assert [offset async for offset in uploads] == [64]
+    assert s.request.await_args.args[0].image == image  # type: ignore
+    assert s.request.await_args.args[0].data == _FIRMWARE  # type: ignore
+
+
+@pytest.mark.parametrize("upload, message", _INVALID_UPLOAD_CALLS)
+def test_upload_invalid_arguments_raise_type_error_at_the_call(
+    upload: UploadCall, message: str
+) -> None:
+    s = _single_chunk_upload_client()
+
+    with pytest.raises(TypeError, match=re.escape(message)):
+        upload(s, _FIRMWARE)
+
+    s.request.assert_not_awaited()  # type: ignore
+
+
+def test_upload_deprecated_overloads_repeat_the_warning_literally() -> None:
+    """PEP 702 type checkers read a `@deprecated` message only from a string literal."""
+    assert inspect.getsource(smpclient).count(f'@deprecated("{_UPLOAD_SLOT_DEPRECATION}")') == 2
+
+
+@pytest.mark.asyncio
+async def test_upload_image_is_sent_on_the_first_chunk_only() -> None:
+    m = SMPMockTransport()
+    m._mtu = 498
+    m._max_unencoded_size = 498
+    s = SMPClient(m, "address")
+    s.request = AsyncMock()  # type: ignore
+
+    firmware = bytes([i % 255 for i in range(4097)])
+    u = s.upload(firmware, image=2)
+
+    s.request.return_value = ImageUploadWrite._Response.get_default()(off=415)  # type: ignore
+    assert await anext(u) == 415
+    assert s.request.await_args.args[0].image == 2  # type: ignore
+
+    s.request.return_value = ImageUploadWrite._Response.get_default()(off=415 + 474)  # type: ignore
+    assert await anext(u) == 415 + 474
+    assert s.request.await_args.args[0].image is None  # type: ignore
+    assert s.request.await_args.args[0].off == 415  # type: ignore
 
 
 @patch("tests.test_smp_client.SMPMockTransport.mtu", new_callable=PropertyMock)

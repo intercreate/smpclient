@@ -445,7 +445,7 @@ def test_fragmentation_strategy_alias() -> None:
     "make, mtu, line_length, line_buffers",
     [
         pytest.param(
-            lambda: SMPSerialTransport(
+            lambda: SMPSerialTransport(  # type: ignore[deprecated]
                 max_smp_encoded_frame_size=512, line_length=128, line_buffers=4
             ),
             512,
@@ -454,7 +454,7 @@ def test_fragmentation_strategy_alias() -> None:
             id="kw-frame-ll-lb",
         ),
         pytest.param(
-            lambda: SMPSerialTransport(line_length=64, line_buffers=4),
+            lambda: SMPSerialTransport(line_length=64, line_buffers=4),  # type: ignore[deprecated]
             256,  # max_smp_encoded_frame_size defaults to the 7.1.0 256
             64,
             4,
@@ -462,13 +462,13 @@ def test_fragmentation_strategy_alias() -> None:
         ),
         # 7.1.0 positional layout was (max_smp_encoded_frame_size, line_length, line_buffers),
         # with the line_length=128, line_buffers=2 defaults.
-        pytest.param(lambda: SMPSerialTransport(256), 256, 128, 2, id="pos-frame"),
-        pytest.param(lambda: SMPSerialTransport(256, 128, 2), 256, 128, 2, id="pos-triple"),
+        pytest.param(lambda: SMPSerialTransport(256), 256, 128, 2, id="pos-frame"),  # type: ignore[deprecated]
+        pytest.param(lambda: SMPSerialTransport(256, 128, 2), 256, 128, 2, id="pos-triple"),  # type: ignore[deprecated]
         # A frame size larger than line_length * line_buffers still drives mtu (as in 7.1.0),
         # rather than being silently downgraded to the 128 * 2 == 256 budget.
-        pytest.param(lambda: SMPSerialTransport(512), 512, 128, 2, id="pos-frame-gt-budget"),
+        pytest.param(lambda: SMPSerialTransport(512), 512, 128, 2, id="pos-frame-gt-budget"),  # type: ignore[deprecated]
         pytest.param(
-            lambda: SMPSerialTransport(max_smp_encoded_frame_size=1024),
+            lambda: SMPSerialTransport(max_smp_encoded_frame_size=1024),  # type: ignore[deprecated]
             1024,
             128,
             2,
@@ -506,7 +506,7 @@ def test_deprecated_frame_size_matches_7_1_0_throughput(
     (which halved, or worse, the per-request payload for upgraders).
     """
     with pytest.warns(DeprecationWarning):
-        t = SMPSerialTransport(max_smp_encoded_frame_size=frame_size)
+        t = SMPSerialTransport(max_smp_encoded_frame_size=frame_size)  # type: ignore[deprecated]
     assert t.mtu == expected_mtu
     assert t.max_unencoded_size == expected_max_unencoded
 
@@ -514,7 +514,7 @@ def test_deprecated_frame_size_matches_7_1_0_throughput(
 def test_deprecated_params_match_equivalent_buffer_params() -> None:
     """A *consistent* deprecated call (frame == line_length*line_buffers) equals its BufferParams."""
     with pytest.warns(DeprecationWarning):
-        legacy = SMPSerialTransport(max_smp_encoded_frame_size=512, line_length=128, line_buffers=4)
+        legacy = SMPSerialTransport(max_smp_encoded_frame_size=512, line_length=128, line_buffers=4)  # type: ignore[deprecated]
     modern = SMPSerialTransport(
         fragmentation_strategy=BufferParams(line_length=128, line_buffers=4)
     )
@@ -532,13 +532,13 @@ def test_deprecated_frame_size_mismatch_is_logged(caplog: pytest.LogCaptureFixtu
     explicit max_smp_encoded_frame_size; this reproduces that, rather than downgrading mtu.
     """
     with caplog.at_level(logging.WARNING), pytest.warns(DeprecationWarning):
-        t = SMPSerialTransport(max_smp_encoded_frame_size=512, line_length=128, line_buffers=2)
+        t = SMPSerialTransport(max_smp_encoded_frame_size=512, line_length=128, line_buffers=2)  # type: ignore[deprecated]
     assert any("is not equal to" in record.message for record in caplog.records)
     assert t.mtu == 512  # the explicit frame size wins, as in 7.1.0 (not 128 * 2 == 256)
 
     caplog.clear()
     with caplog.at_level(logging.ERROR), pytest.warns(DeprecationWarning):
-        t = SMPSerialTransport(max_smp_encoded_frame_size=64, line_length=128, line_buffers=2)
+        t = SMPSerialTransport(max_smp_encoded_frame_size=64, line_length=128, line_buffers=2)  # type: ignore[deprecated]
     assert any(
         record.levelno == logging.ERROR and "is less than" in record.message
         for record in caplog.records
