@@ -360,25 +360,56 @@ def test_requests(
     assert b._ErrorV2 is ErrorV2
 
 
-def test_explicit_protocol_subclass_can_bind_response_types() -> None:
+def test_explicit_protocol_subclass_binds_response_types_as_properties() -> None:
     class CustomEcho(
         SMPRequest[smpos.EchoWriteResponse, smpos.OSManagementErrorV1, smpos.OSManagementErrorV2]
     ):
-        def __init__(self) -> None:
-            self.echo = EchoWrite(d="test")
+        @property
+        def _Response(self) -> type[smpos.EchoWriteResponse]:
+            return smpos.EchoWriteResponse
+
+        @property
+        def _ErrorV1(self) -> type[smpos.OSManagementErrorV1]:
+            return smpos.OSManagementErrorV1
+
+        @property
+        def _ErrorV2(self) -> type[smpos.OSManagementErrorV2]:
+            return smpos.OSManagementErrorV2
+
+        @property
+        def BYTES(self) -> bytes:
+            return EchoWrite(d="test").BYTES
+
+        @property
+        def header(self) -> smphdr.Header:
+            return EchoWrite(d="test").header
+
+    request = CustomEcho()
+    expected = smpos.EchoWriteRequest(d="test")
+    assert request._Response is smpos.EchoWriteResponse
+    assert request._ErrorV1 is smpos.OSManagementErrorV1
+    assert request._ErrorV2 is smpos.OSManagementErrorV2
+    assert request.BYTES[smphdr.Header.SIZE :] == expected.BYTES[smphdr.Header.SIZE :]
+    assert request.header.group_id == expected.header.group_id
+    assert request.header.command_id == expected.header.command_id
+
+
+def test_explicit_protocol_subclass_rejects_instance_bindings() -> None:
+    class InstanceBoundEcho(
+        SMPRequest[smpos.EchoWriteResponse, smpos.OSManagementErrorV1, smpos.OSManagementErrorV2]
+    ):
+        def __init__(self) -> None:  # pragma: no cover
             self._Response: type[smpos.EchoWriteResponse] = smpos.EchoWriteResponse
             self._ErrorV1: type[smpos.OSManagementErrorV1] = smpos.OSManagementErrorV1
             self._ErrorV2: type[smpos.OSManagementErrorV2] = smpos.OSManagementErrorV2
 
         @property
-        def BYTES(self) -> bytes:
-            return self.echo.BYTES
+        def BYTES(self) -> bytes:  # pragma: no cover
+            return EchoWrite(d="test").BYTES
 
         @property
-        def header(self) -> smphdr.Header:
-            return self.echo.header
+        def header(self) -> smphdr.Header:  # pragma: no cover
+            return EchoWrite(d="test").header
 
-    request = CustomEcho()
-    assert request._Response is smpos.EchoWriteResponse
-    assert request._ErrorV1 is smpos.OSManagementErrorV1
-    assert request._ErrorV2 is smpos.OSManagementErrorV2
+    with pytest.raises(TypeError, match="_ErrorV1.*_ErrorV2.*_Response"):
+        InstanceBoundEcho()

@@ -8,6 +8,7 @@ The typecheck task verifies these assertions with mypy and pyright.
 from typing import Generic
 
 from smp import error as smperror
+from smp import header as smphdr
 from smp import image_management as smpimg
 from smp import message as smpmsg
 from smp import os_management as smpos
@@ -93,3 +94,80 @@ def _check_read_only(
     request._Response = smpos.EchoWriteResponse  # type: ignore[misc]
     request._ErrorV1 = smpos.OSManagementErrorV1  # type: ignore[misc]
     request._ErrorV2 = smpos.OSManagementErrorV2  # type: ignore[misc]
+
+
+class _ExplicitEcho(
+    SMPRequest[smpos.EchoWriteResponse, smpos.OSManagementErrorV1, smpos.OSManagementErrorV2]
+):
+    @property
+    def _Response(self) -> type[smpos.EchoWriteResponse]:
+        return smpos.EchoWriteResponse
+
+    @property
+    def _ErrorV1(self) -> type[smpos.OSManagementErrorV1]:
+        return smpos.OSManagementErrorV1
+
+    @property
+    def _ErrorV2(self) -> type[smpos.OSManagementErrorV2]:
+        return smpos.OSManagementErrorV2
+
+    @property
+    def BYTES(self) -> bytes:
+        return b""
+
+    @property
+    def header(self) -> smphdr.Header:
+        return EchoWrite(d="x").header
+
+
+class _ExplicitEchoMissingErrorV2(
+    SMPRequest[smpos.EchoWriteResponse, smpos.OSManagementErrorV1, smpos.OSManagementErrorV2]
+):
+    @property
+    def _Response(self) -> type[smpos.EchoWriteResponse]:
+        return smpos.EchoWriteResponse
+
+    @property
+    def _ErrorV1(self) -> type[smpos.OSManagementErrorV1]:
+        return smpos.OSManagementErrorV1
+
+    @property
+    def BYTES(self) -> bytes:
+        return b""
+
+    @property
+    def header(self) -> smphdr.Header:
+        return EchoWrite(d="x").header
+
+
+class _ExplicitEchoMismatchedResponse(
+    SMPRequest[smpos.EchoWriteResponse, smpos.OSManagementErrorV1, smpos.OSManagementErrorV2]
+):
+    @property
+    def _Response(self) -> type[smpimg.ImageStatesReadResponse]:  # type: ignore[override]
+        return smpimg.ImageStatesReadResponse
+
+    @property
+    def _ErrorV1(self) -> type[smpos.OSManagementErrorV1]:
+        return smpos.OSManagementErrorV1
+
+    @property
+    def _ErrorV2(self) -> type[smpos.OSManagementErrorV2]:
+        return smpos.OSManagementErrorV2
+
+    @property
+    def BYTES(self) -> bytes:
+        return b""
+
+    @property
+    def header(self) -> smphdr.Header:
+        return EchoWrite(d="x").header
+
+
+async def _check_explicit_subclass(client: SMPClient) -> None:
+    r = await client.request(_ExplicitEcho())
+    assert_type(r, smpos.EchoWriteResponse | smpos.OSManagementErrorV1 | smpos.OSManagementErrorV2)
+
+
+def _check_explicit_subclass_rejects_missing_binding() -> None:
+    _ExplicitEchoMissingErrorV2()  # type: ignore[abstract]

@@ -1,6 +1,7 @@
 """Generics and Type Narrowing for SMP Requests and Responses."""
 
-from typing import TYPE_CHECKING, Protocol, TypeVar, Union
+from abc import abstractmethod
+from typing import Protocol, TypeVar, Union
 
 from smp import error as smperror
 from smp import header as smphdr
@@ -27,9 +28,7 @@ class SMPRequest(Protocol[_TRep_co, _TEr1_co, _TEr2_co]):
     """A `Protocol` that groups the expected response and errors with a request.
 
     To use, inherit from an SMP Read or Write `Request` and define its expected
-    `Response`, `ErrorV1`, and `ErrorV2`. An explicit `SMPRequest` subclass
-    can also declare its bindings in `__init__`, for example
-    `self._Response: type[EchoWriteResponse] = EchoWriteResponse`.
+    `Response`, `ErrorV1`, and `ErrorV2`.
 
     Example:
     ```python
@@ -40,21 +39,20 @@ class SMPRequest(Protocol[_TRep_co, _TEr1_co, _TEr2_co]):
     ```
     """
 
-    # Describe the read-only interface without installing descriptors on explicit subclasses.
-    if TYPE_CHECKING:
+    @property
+    @abstractmethod
+    def _Response(self) -> type[_TRep_co]:  # pragma: no cover
+        ...
 
-        @property
-        def _Response(self) -> type[_TRep_co]: ...
+    @property
+    @abstractmethod
+    def _ErrorV1(self) -> type[_TEr1_co]:  # pragma: no cover
+        ...
 
-        @property
-        def _ErrorV1(self) -> type[_TEr1_co]: ...
-
-        @property
-        def _ErrorV2(self) -> type[_TEr2_co]: ...
-    else:
-        _Response: type[_TRep_co]
-        _ErrorV1: type[_TEr1_co]
-        _ErrorV2: type[_TEr2_co]
+    @property
+    @abstractmethod
+    def _ErrorV2(self) -> type[_TEr2_co]:  # pragma: no cover
+        ...
 
     @property
     def BYTES(self) -> bytes:  # pragma: no cover
