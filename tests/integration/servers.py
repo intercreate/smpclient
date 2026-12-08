@@ -306,7 +306,6 @@ class _PacedSocketChardev(_SocketChardev):
                         await loop.sock_sendall(sock, chunk)
                     await asyncio.sleep(self.pause_s)
         except (asyncio.CancelledError, asyncio.TimeoutError, OSError) as exc:
-            # A partial raw frame has no delimiter. End this stream before another send.
             with suppress(OSError):
                 sock.shutdown(socket.SHUT_RDWR)
             if isinstance(exc, asyncio.CancelledError):
@@ -370,8 +369,8 @@ async def _connect_socket_chardev(
                 raise TimeoutError(f"emulator serial socket {url} never accepted: {e}")
             await asyncio.sleep(transport._CONNECTION_RETRY_INTERVAL_S)
             continue
-        # Retire the previous socket even if an interrupted or queued send still owns it.
         transport._conn.close()
+        # `_conn` is `Final` on the base class; replace it for the socket backend.
         object.__setattr__(transport, "_conn", conn)
         logger.debug(f"Connected to {url}")
         return
@@ -390,7 +389,6 @@ async def _pace_socket_writes(
         if conn is not transport._conn or not conn.is_open:
             raise SMPTransportDisconnected("QEMU serial connection closed")
         try:
-            # The production transport validates and frames one message into this chardev.
             yield
             await conn.flush_paced()
         finally:
