@@ -257,6 +257,11 @@ class _SocketChardev(_SocketSerial):
     out_waiting = 0
     """pyserial omits this for a socket chardev; there is no host-side TX buffer to drain."""
 
+    @asynccontextmanager
+    async def sending(self) -> AsyncIterator[None]:
+        """Bracket the writes of one framed message; unpaced writes go straight out."""
+        yield
+
 
 class _PacedSocketChardev(_SocketChardev):
     """A socket chardev that paces its writes the way a real serial link does.
@@ -274,14 +279,21 @@ class _PacedSocketChardev(_SocketChardev):
     pause_s: ClassVar[float] = 0.001
 
     _socket: socket.socket
-    _packets: list[bytes]
-    send_lock: asyncio.Lock
+
+    def __init__(
+        self,
+        port: str | None = None,
+        *,
+        timeout: float | None = None,
+        write_timeout: float | None = None,
+    ) -> None:
+        self._pending: Final[list[bytes]] = []
+        self._send_lock: Final = asyncio.Lock()
+        super().__init__(port, timeout=timeout, write_timeout=write_timeout)
 
     @override
     def open(self) -> None:
         super().open()
-        self._packets = []
-        self.send_lock = asyncio.Lock()
         try:
             self._socket.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         except OSError:
@@ -291,22 +303,33 @@ class _PacedSocketChardev(_SocketChardev):
     @override
     def write(self, b: ReadableBuffer, /) -> int:
         packet = bytes(b)
-        self._packets.append(packet)
+        self._pending.append(packet)
         return len(packet)
 
-    async def flush_paced(self) -> None:
-        """Send the packets from one framed request before releasing the send lock."""
+    @override
+    @asynccontextmanager
+    async def sending(self) -> AsyncIterator[None]:
+        """Hold the writes of one framed message, then pace them out before the next send."""
+        async with self._send_lock:
+            if not self.is_open:
+                raise SMPTransportDisconnected("QEMU serial connection closed")
+            try:
+                yield
+                await self._flush_paced()
+            finally:
+                self._pending.clear()
+
+    async def _flush_paced(self) -> None:
         loop = asyncio.get_running_loop()
         sock = self._socket
         try:
-            for packet in self._packets:
+            for packet in self._pending:
                 for start in range(0, len(packet), self.chunk_bytes):
                     chunk = packet[start : start + self.chunk_bytes]
                     async with timeout(_WRITE_TIMEOUT_S):
                         await loop.sock_sendall(sock, chunk)
                     await asyncio.sleep(self.pause_s)
         except (asyncio.CancelledError, asyncio.TimeoutError, OSError) as exc:
-            # A partial raw frame has no delimiter. End this stream before another send.
             with suppress(OSError):
                 sock.shutdown(socket.SHUT_RDWR)
             if isinstance(exc, asyncio.CancelledError):
@@ -342,8 +365,8 @@ async def _connect_socket_chardev(
     transport: SMPSerialTransport | SMPSerialRawTransport,
     url: str,
     timeout_s: float,
-    chardev: type[_SocketChardev] = _SocketChardev,
-) -> None:
+    chardev: type[_SocketChardev],
+) -> _SocketChardev:
     """Back `transport` with an emulator's `socket://` serial chardev, retrying until it accepts.
 
     Replaces the `Final` pyserial `_conn` with a socket-backed `Serial`, sidestepping the
@@ -355,6 +378,9 @@ async def _connect_socket_chardev(
         url: the emulator's `socket://host:port` chardev URL.
         timeout_s: how long to keep retrying before the socket must have accepted.
         chardev: the chardev class to bind.
+
+    Returns:
+        The bound chardev, now `transport._conn`.
 
     Raises:
         TimeoutError: if the emulator's serial socket never accepts within `timeout_s`.
@@ -370,31 +396,11 @@ async def _connect_socket_chardev(
                 raise TimeoutError(f"emulator serial socket {url} never accepted: {e}")
             await asyncio.sleep(transport._CONNECTION_RETRY_INTERVAL_S)
             continue
-        # Retire the previous socket even if an interrupted or queued send still owns it.
         transport._conn.close()
+        # `_conn` is `Final` on the base class; replace it for the socket backend.
         object.__setattr__(transport, "_conn", conn)
         logger.debug(f"Connected to {url}")
-        return
-
-
-@asynccontextmanager
-async def _pace_socket_writes(
-    transport: SMPSerialTransport | SMPSerialRawTransport,
-) -> AsyncIterator[None]:
-    conn = transport._conn
-    if not isinstance(conn, _PacedSocketChardev):
-        yield
-        return
-
-    async with conn.send_lock:
-        if conn is not transport._conn or not conn.is_open:
-            raise SMPTransportDisconnected("QEMU serial connection closed")
-        try:
-            # The production transport validates and frames one message into this chardev.
-            yield
-            await conn.flush_paced()
-        finally:
-            conn._packets.clear()
+        return conn
 
 
 class QemuSocketSerialTransport(SMPSerialTransport):
@@ -416,16 +422,20 @@ class QemuSocketSerialTransport(SMPSerialTransport):
         else:
             super().__init__(fragmentation_strategy=fragmentation_strategy)
         self._url: Final = url
-        self._chardev: Final = _qemu_chardev(target, _Mps2ConsoleChardev)
+        self._chardev = _qemu_chardev(target, _Mps2ConsoleChardev)(
+            None, timeout=0, write_timeout=_WRITE_TIMEOUT_S
+        )
 
     @override
     async def send(self, data: bytes) -> None:
-        async with _pace_socket_writes(self):
+        async with self._chardev.sending():
             await super().send(data)
 
     @override
     async def connect(self, address: str, timeout_s: float) -> None:
-        await _connect_socket_chardev(self, self._url, timeout_s, self._chardev)
+        self._chardev = await _connect_socket_chardev(
+            self, self._url, timeout_s, type(self._chardev)
+        )
 
 
 class QemuSocketSerialRawTransport(SMPSerialRawTransport):
@@ -440,16 +450,20 @@ class QemuSocketSerialRawTransport(SMPSerialRawTransport):
     ) -> None:
         super().__init__(mtu=mtu, framing=framing)
         self._url: Final = url
-        self._chardev: Final = _qemu_chardev(target, _PacedSocketChardev)
+        self._chardev = _qemu_chardev(target, _PacedSocketChardev)(
+            None, timeout=0, write_timeout=_WRITE_TIMEOUT_S
+        )
 
     @override
     async def send(self, data: bytes) -> None:
-        async with _pace_socket_writes(self):
+        async with self._chardev.sending():
             await super().send(data)
 
     @override
     async def connect(self, address: str, timeout_s: float) -> None:
-        await _connect_socket_chardev(self, self._url, timeout_s, self._chardev)
+        self._chardev = await _connect_socket_chardev(
+            self, self._url, timeout_s, type(self._chardev)
+        )
 
 
 def _verify_sha256(artifact: Path) -> str | None:
