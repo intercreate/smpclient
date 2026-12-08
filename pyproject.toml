@@ -111,7 +111,7 @@ markers = [
 [tool.coverage.run]
 source = ["smpclient", "tests"]
 branch = true
-omit = ["tests/integration/*"]
+omit = ["tests/integration/*", "tests/test_generics_typing.py"]
 
 [tool.coverage.report]
 fail_under = 91

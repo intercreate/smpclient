@@ -27,13 +27,13 @@ import re
 import shlex
 import shutil
 import socket
+import sys
 import tempfile
-import time
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager, closing
+from contextlib import asynccontextmanager, closing, suppress
 from hashlib import sha256
 from pathlib import Path
-from typing import TYPE_CHECKING, Final, Literal, NamedTuple
+from typing import TYPE_CHECKING, ClassVar, Final, Literal, NamedTuple, final
 
 import serial as pyserial
 from serial.urlhandler.protocol_socket import Serial as _SocketSerial
@@ -49,6 +49,11 @@ from smpclient.transport.serial import (
 
 if TYPE_CHECKING:
     from _typeshed import ReadableBuffer
+
+if sys.version_info >= (3, 11):
+    from asyncio import timeout
+else:
+    from async_timeout import timeout
 
 logger = logging.getLogger(__name__)
 
@@ -237,8 +242,6 @@ def _load_fixtures() -> tuple[ServerFixture, ...]:
     return tuple(sorted(fixtures, key=lambda f: f.id))
 
 
-_WRITE_CHUNK_BYTES: Final = 64
-_WRITE_CHUNK_PAUSE_S: Final = 0.001
 _WRITE_TIMEOUT_S: Final = 5.0
 """Bounds a chunk write, and must be non-zero.
 
@@ -258,29 +261,78 @@ class _SocketChardev(_SocketSerial):
 class _PacedSocketChardev(_SocketChardev):
     """A socket chardev that paces its writes the way a real serial link does.
 
-    A real UART paces the client -- bytes leave at the baud rate, so the server's RX pool
-    drains about as fast as it fills.  A socket chardev has no pacing at all: an SMP
-    message arrives as one instant burst, and a server still busy flashing the previous
-    chunk silently drops the overflow.  The raw protocol is length-prefixed with no
-    delimiter or CRC, so nothing recovers -- the server waits forever for a message whose
-    tail never arrived and the request times out.
-
-    Only the raw transport wants this.  `SMPSerialTransport` already writes one small
-    base64 line packet at a time, which paces it well enough, and pacing it *further*
-    measurably destabilised `qemu_cortex_m0` (2/15 failures against 0/15 unpaced) -- that
-    16 KB target is fragile once a transaction stays open too long.
+    A real UART delivers one byte at a time. Even with a pause between 64-byte
+    socket writes, a 1024-byte MCUboot upload can stall partway through on mps2.
+    Space individual bytes so the guest has time to service its receive path.
+    A raw message has no delimiter that would let the peer resynchronize.
 
     The pause must be wall-clock: an `asyncio.sleep(0)` yield between chunks measured no
     better than no pacing at all, because the guest needs real time on a real CPU.
     """
 
+    chunk_bytes: ClassVar[int] = 1
+    pause_s: ClassVar[float] = 0.001
+
+    _socket: socket.socket
+    _packets: list[bytes]
+    send_lock: asyncio.Lock
+
+    @override
+    def open(self) -> None:
+        super().open()
+        self._packets = []
+        self.send_lock = asyncio.Lock()
+        try:
+            self._socket.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        except OSError:
+            self.close()
+            raise
+
     @override
     def write(self, b: ReadableBuffer, /) -> int:
-        data = bytes(b)
-        for start in range(0, len(data), _WRITE_CHUNK_BYTES):
-            super().write(data[start : start + _WRITE_CHUNK_BYTES])
-            time.sleep(_WRITE_CHUNK_PAUSE_S)
-        return len(data)
+        packet = bytes(b)
+        self._packets.append(packet)
+        return len(packet)
+
+    async def flush_paced(self) -> None:
+        """Send the packets from one framed request before releasing the send lock."""
+        loop = asyncio.get_running_loop()
+        sock = self._socket
+        try:
+            for packet in self._packets:
+                for start in range(0, len(packet), self.chunk_bytes):
+                    chunk = packet[start : start + self.chunk_bytes]
+                    async with timeout(_WRITE_TIMEOUT_S):
+                        await loop.sock_sendall(sock, chunk)
+                    await asyncio.sleep(self.pause_s)
+        except (asyncio.CancelledError, asyncio.TimeoutError, OSError) as exc:
+            # A partial raw frame has no delimiter. End this stream before another send.
+            with suppress(OSError):
+                sock.shutdown(socket.SHUT_RDWR)
+            if isinstance(exc, asyncio.CancelledError):
+                raise
+            raise SMPTransportDisconnected("QEMU serial write failed") from exc
+
+
+@final
+class _Mps2ConsoleChardev(_PacedSocketChardev):
+    """Space console bursts at the nominal 115200 baud UART line rate."""
+
+    chunk_bytes = 8
+    pause_s = chunk_bytes * 10 / 115200
+
+
+def _qemu_chardev(target: str, paced: type[_PacedSocketChardev]) -> type[_SocketChardev]:
+    """Only mps2 needs paced serial writes.
+
+    Pacing the console elsewhere measurably destabilised `qemu_cortex_m0`
+    (2/15 failures against 0/15 unpaced).
+    """
+    match target:
+        case "mps2_an385":
+            return paced
+        case _:
+            return _SocketChardev
 
 
 FIXTURES: Final = _load_fixtures()
@@ -302,7 +354,7 @@ async def _connect_socket_chardev(
         transport: the socket-backed serial transport whose `_conn` to (re)bind.
         url: the emulator's `socket://host:port` chardev URL.
         timeout_s: how long to keep retrying before the socket must have accepted.
-        chardev: the chardev class to bind; `_PacedSocketChardev` for the raw transport.
+        chardev: the chardev class to bind.
 
     Raises:
         TimeoutError: if the emulator's serial socket never accepts within `timeout_s`.
@@ -318,52 +370,86 @@ async def _connect_socket_chardev(
                 raise TimeoutError(f"emulator serial socket {url} never accepted: {e}")
             await asyncio.sleep(transport._CONNECTION_RETRY_INTERVAL_S)
             continue
-        # `_conn` is `Final` on the base class; replace it for the socket backend.
+        # Retire the previous socket even if an interrupted or queued send still owns it.
+        transport._conn.close()
         object.__setattr__(transport, "_conn", conn)
         logger.debug(f"Connected to {url}")
         return
 
 
+@asynccontextmanager
+async def _pace_socket_writes(
+    transport: SMPSerialTransport | SMPSerialRawTransport,
+) -> AsyncIterator[None]:
+    conn = transport._conn
+    if not isinstance(conn, _PacedSocketChardev):
+        yield
+        return
+
+    async with conn.send_lock:
+        if conn is not transport._conn or not conn.is_open:
+            raise SMPTransportDisconnected("QEMU serial connection closed")
+        try:
+            # The production transport validates and frames one message into this chardev.
+            yield
+            await conn.flush_paced()
+        finally:
+            conn._packets.clear()
+
+
 class QemuSocketSerialTransport(SMPSerialTransport):
     """`SMPSerialTransport` whose byte pipe is a TCP socket (an emulator's serial chardev).
 
-    Only `connect` differs -- it binds a `socket://` chardev instead of a local serial
-    port, sidestepping the PTY held-byte quirk of an emulated UART.  Framing,
-    fragmentation, `send`, and `receive` are inherited unchanged, so the suite exercises
-    the real transport rather than a copy of it.
+    The socket chardev sidesteps the PTY held-byte quirk of an emulated UART.
+    The production transport supplies framing, fragmentation and receive handling.
     """
 
     def __init__(  # noqa: DOC301
         self,
         url: str,
         fragmentation_strategy: FragmentationStrategy | None = None,
+        *,
+        target: str,
     ) -> None:
         if fragmentation_strategy is None:
             super().__init__()
         else:
             super().__init__(fragmentation_strategy=fragmentation_strategy)
         self._url: Final = url
+        self._chardev: Final = _qemu_chardev(target, _Mps2ConsoleChardev)
+
+    @override
+    async def send(self, data: bytes) -> None:
+        async with _pace_socket_writes(self):
+            await super().send(data)
 
     @override
     async def connect(self, address: str, timeout_s: float) -> None:
-        await _connect_socket_chardev(self, self._url, timeout_s)
+        await _connect_socket_chardev(self, self._url, timeout_s, self._chardev)
 
 
 class QemuSocketSerialRawTransport(SMPSerialRawTransport):
     """`SMPSerialRawTransport` whose byte pipe is a TCP socket (an emulator's serial chardev).
 
-    The raw counterpart of `QemuSocketSerialTransport`: only `connect` differs; the raw
-    `[header][payload]` framing, `send`, and `receive` are inherited from
-    `SMPSerialRawTransport` unchanged.
+    The raw counterpart of `QemuSocketSerialTransport` uses the framing and
+    receive handling from `SMPSerialRawTransport`.
     """
 
-    def __init__(self, url: str, mtu: int = 384, framing: SerialFraming | None = None) -> None:  # noqa: DOC301
+    def __init__(  # noqa: DOC301
+        self, url: str, mtu: int = 384, framing: SerialFraming | None = None, *, target: str
+    ) -> None:
         super().__init__(mtu=mtu, framing=framing)
         self._url: Final = url
+        self._chardev: Final = _qemu_chardev(target, _PacedSocketChardev)
+
+    @override
+    async def send(self, data: bytes) -> None:
+        async with _pace_socket_writes(self):
+            await super().send(data)
 
     @override
     async def connect(self, address: str, timeout_s: float) -> None:
-        await _connect_socket_chardev(self, self._url, timeout_s, _PacedSocketChardev)
+        await _connect_socket_chardev(self, self._url, timeout_s, self._chardev)
 
 
 def _verify_sha256(artifact: Path) -> str | None:
