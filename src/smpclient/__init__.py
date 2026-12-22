@@ -321,12 +321,9 @@ class SMPClient:
         Args:
             firmware: the `bytes` to upload
             slot: Deprecated; pass `image`.
-            upgrade: `True` to mark the image as confirmed.  This is unsafe and
-                can cause a boot-loop that could brick the device.  This setting
-                should be left at the default `False` and the image should be
-                confirmed from within the upgraded application.  Zephyr provides
-                [boot_write_img_confirmed()](https://docs.zephyrproject.org/apidoc/latest/group__mcuboot__api.html#ga95ccc9e1c7460fec16b9ce9ac8ad7a72)
-                for this purpose.
+            upgrade: If `True`, ask the server to accept only an image with a newer version
+                than the one currently running. The default, `False`, does not request this
+                version check. Uploading does not confirm the image; confirmation is separate.
             first_timeout_s: the timeout for the first `ImageUploadWrite` request
                 which might take longer than subsequent requests (e.g. if a big
                 chunk of flash memory has to be erased upfront).
