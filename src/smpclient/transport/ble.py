@@ -256,27 +256,13 @@ class SMPBLETransport(SMPTransport):
         self._disconnected_event.set()
 
     async def _notify_or_disconnect(self) -> None:
-        disconnected_task: Final = asyncio.create_task(self._disconnected_event.wait())
-        notify_task: Final = asyncio.create_task(self._notify_condition.wait())
-        done, pending = await asyncio.wait(
-            (disconnected_task, notify_task), return_when=asyncio.FIRST_COMPLETED
-        )
-        for task in pending:
-            task.cancel()
-        try:
-            await asyncio.gather(*pending)
-        except asyncio.CancelledError:
-            pass
-        if disconnected_task in done:
-            raise SMPTransportDisconnected(
-                f"{self.__class__.__name__} disconnected from {self._client.address}"
-            )
+        await self._await_or_disconnect(self._notify_condition.wait())
 
     async def _await_or_disconnect(self, coro: Coroutine[Any, Any, _T]) -> _T:
         """Await `coro`; raise `SMPTransportDisconnected` if the peer disconnects first.
 
-        Guards GATT operations that can hang indefinitely when the peer
-        disconnects mid-flow (e.g. failed pairing) — see
+        Guards GATT operations and condition waits that can hang indefinitely
+        when the peer disconnects mid-flow (e.g. failed pairing) — see
         https://github.com/intercreate/smpmgr/issues/97.
         """
         op_task: Final = asyncio.create_task(coro)
@@ -289,7 +275,14 @@ class SMPBLETransport(SMPTransport):
             for task in (op_task, disconnected_task):
                 if not task.done():
                     task.cancel()
-            await asyncio.gather(op_task, disconnected_task, return_exceptions=True)
+            cancel_err: asyncio.CancelledError | None = None
+            while not (op_task.done() and disconnected_task.done()):
+                try:
+                    await asyncio.gather(op_task, disconnected_task, return_exceptions=True)
+                except asyncio.CancelledError as err:
+                    cancel_err = err
+            if cancel_err is not None:
+                raise cancel_err
         if disconnected_task in done:
             raise SMPTransportDisconnected(
                 f"{self.__class__.__name__} disconnected from {self._client.address}"
