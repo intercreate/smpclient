@@ -10,6 +10,7 @@ from bleak import BleakClient
 from bleak.backends.characteristic import BleakGATTCharacteristic
 from bleak.backends.device import BLEDevice
 
+from smpclient import SMPClient
 from smpclient.requests.os_management import EchoWrite
 from smpclient.transport import SMPTransportDisconnected
 from smpclient.transport.ble import (
@@ -318,3 +319,130 @@ async def test_connect_does_not_leak_tasks_on_external_cancel(
         task for task in asyncio.all_tasks() if id(task) not in tasks_before and not task.done()
     ]
     assert not leaked, f"sub-tasks leaked after external cancel: {leaked}"
+
+
+@pytest.mark.asyncio
+async def test_receive_timeout_raises_timeout_and_releases_condition_lock() -> None:
+    """Timing out during `receive()` must raise `TimeoutError`, not `RuntimeError`."""
+    t = SMPBLETransport()
+    t._client = MagicMock(spec=BleakClient)
+    t._client.address = "00:00:00:00:00:00"
+    t._smp_characteristic = MagicMock(spec=BleakGATTCharacteristic)
+    t._smp_characteristic.uuid = str(SMP_CHARACTERISTIC_UUID)
+    t._disconnected_event.clear()
+    t.send = AsyncMock()  # type: ignore[method-assign]
+
+    tasks_before = {id(task) for task in asyncio.all_tasks()}
+    client = SMPClient(t, "00:00:00:00:00:00")
+
+    with pytest.raises(TimeoutError):
+        await client.request(EchoWrite(d="timeout"), timeout_s=0.05)
+
+    for _ in range(5):
+        await asyncio.sleep(0)
+
+    assert not t._notify_condition.locked()
+    leaked = [
+        task for task in asyncio.all_tasks() if id(task) not in tasks_before and not task.done()
+    ]
+    assert not leaked, f"sub-tasks leaked after receive timeout: {leaked}"
+
+    # Verify the transport remains usable for a subsequent receive.
+    rep = EchoWrite._Response.get_default()(sequence=0, r="ok").BYTES  # type: ignore
+    received, _ = await asyncio.gather(
+        t.receive(),
+        t._notify_callback(t._smp_characteristic, bytearray(rep)),
+    )
+    assert received == rep
+
+
+@pytest.mark.asyncio
+async def test_receive_timeout_after_partial_payload_releases_condition_lock() -> None:
+    """Timing out while awaiting remaining fragments must not corrupt `_notify_condition`."""
+    t = SMPBLETransport()
+    t._client = MagicMock(spec=BleakClient)
+    t._client.address = "00:00:00:00:00:00"
+    t._smp_characteristic = MagicMock(spec=BleakGATTCharacteristic)
+    t._smp_characteristic.uuid = str(SMP_CHARACTERISTIC_UUID)
+    t._disconnected_event.clear()
+
+    rep = EchoWrite._Response.get_default()(sequence=0, r="fragmented payload").BYTES  # type: ignore
+    tasks_before = {id(task) for task in asyncio.all_tasks()}
+
+    await t._notify_callback(t._smp_characteristic, bytearray(rep[:10]))
+
+    with pytest.raises(asyncio.TimeoutError):
+        await asyncio.wait_for(t.receive(), timeout=0.05)
+
+    for _ in range(5):
+        await asyncio.sleep(0)
+
+    assert not t._notify_condition.locked()
+    leaked = [
+        task for task in asyncio.all_tasks() if id(task) not in tasks_before and not task.done()
+    ]
+    assert not leaked, f"sub-tasks leaked after partial receive timeout: {leaked}"
+
+
+@pytest.mark.asyncio
+async def test_receive_raises_on_peer_disconnect() -> None:
+    """Peer disconnection during `receive()` must raise `SMPTransportDisconnected` cleanly."""
+    t = SMPBLETransport()
+    t._client = MagicMock(spec=BleakClient)
+    t._client.address = "00:00:00:00:00:00"
+    t._disconnected_event.clear()
+
+    tasks_before = {id(task) for task in asyncio.all_tasks()}
+    receive_task = asyncio.create_task(t.receive())
+    await asyncio.sleep(0)
+    await asyncio.sleep(0)
+
+    t._set_disconnected_event(t._client)
+
+    with pytest.raises(SMPTransportDisconnected):
+        await receive_task
+
+    for _ in range(5):
+        await asyncio.sleep(0)
+
+    assert not t._notify_condition.locked()
+    leaked = [
+        task for task in asyncio.all_tasks() if id(task) not in tasks_before and not task.done()
+    ]
+    assert not leaked, f"sub-tasks leaked after peer disconnect: {leaked}"
+
+
+@pytest.mark.asyncio
+async def test_receive_double_cancel_while_condition_contended_releases_lock() -> None:
+    """Repeated cancellation while `_notify_condition` is held must still re-acquire before exit."""
+    t = SMPBLETransport()
+    t._client = MagicMock(spec=BleakClient)
+    t._client.address = "00:00:00:00:00:00"
+    t._disconnected_event.clear()
+
+    tasks_before = {id(task) for task in asyncio.all_tasks()}
+    receive_task = asyncio.create_task(t.receive())
+
+    # Let `receive()` enter `_notify_condition.wait()` and release the lock.
+    for _ in range(5):
+        await asyncio.sleep(0)
+
+    # Hold the condition lock so the cancelled wait cannot re-acquire immediately.
+    async with t._notify_condition:
+        receive_task.cancel()
+        await asyncio.sleep(0)
+        await asyncio.sleep(0)
+        receive_task.cancel()
+        await asyncio.sleep(0)
+
+    with pytest.raises(asyncio.CancelledError):
+        await receive_task
+
+    for _ in range(5):
+        await asyncio.sleep(0)
+
+    assert not t._notify_condition.locked()
+    leaked = [
+        task for task in asyncio.all_tasks() if id(task) not in tasks_before and not task.done()
+    ]
+    assert not leaked, f"sub-tasks leaked after repeated cancel: {leaked}"
